@@ -20,8 +20,8 @@ from typer.core import TyperGroup
 from typing_extensions import Annotated
 
 from colab_cli import auto_update
-from colab_cli.auth import DEFAULT_CLIENT_OAUTH_CONFIG, AuthProvider
 from colab_cli.common import state, setup_logging
+from colab_cli.state import DEFAULT_CLIENT_OAUTH_CONFIG
 from colab_cli.commands import (
     session,
     execution,
@@ -73,17 +73,6 @@ def callback(
     logtostderr: Annotated[
         bool, typer.Option("--logtostderr", help="Log all output to stderr")
     ] = False,
-    auth: Annotated[
-        AuthProvider,
-        typer.Option(
-            "--auth",
-            help=(
-                "Authentication strategy to use: 'oauth2' (public InstalledAppFlow),"
-                " or 'adc' (Application Default Credentials)."
-            ),
-            case_sensitive=False,
-        ),
-    ] = AuthProvider.OAUTH2,
     public_api: Annotated[
         Optional[bool],
         typer.Option(
@@ -99,7 +88,6 @@ def callback(
     state.client_oauth_config = client_oauth_config
     state.config_path = config
     state.logtostderr = logtostderr
-    state.auth_provider = auth
     state.use_public_api = public_api
     setup_logging(logtostderr)
 

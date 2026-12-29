@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-29: The ProxyCommand no longer tries to sign in interactively: its stdin is the ssh byte stream, so an expired sign-in now fails with a message to run `colab sessions`.
 2026-12-29: The ProxyCommand that `colab ssh` starts now also keeps a non-default `--client-oauth-config`.
 2026-12-05: `colab ssh` now passes `-o ControlMaster=no -o ControlPath=none` so `Host *` multiplexing in `~/.ssh/config` cannot route commands for one session to another session's runtime (discussion #247).
 2026-12-04: `colab ssh` no longer sends an `Origin` header on the `/colab/ssh` upgrade (`suppress_origin=True`); the runtime rejects an upgrade that carries one with HTTP 403.
@@ -217,7 +218,7 @@ Python 3.12. This covers SSH compatibility only; local file editing and
 self-update require separate platform validation.
 
 `uv run python integration/repro_windows_ssh/test.py` provides a native Windows
-live test using OAuth2 credentials cached in the OS keyring. It creates a CPU
+live test using a saved sign-in. It creates a CPU
 runtime, executes a remote command through the generated ProxyCommand with a key
 path containing spaces, exercises `--rm`, and cleans up the recorded endpoint on
 failure. Exit 77 is a prerequisite skip, not a successful live validation.

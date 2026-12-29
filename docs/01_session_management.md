@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-29: Removed the global `--auth` flag along with ADC sign-in.
 2026-12-29: `--auth=oauth2` requires an OAuth client config and exits with an error when none is found.
 2026-12-06: Inverted `HIGH_MEM_ONLY_ACCELERATORS` into the `HIGH_MEM_MACHINES` allowlist (`NONE`, `T4`, `A100`) so any other accelerator defaults to omitting `shape=hm`.
 2026-12-06: Added `G4` and `H100` to `HIGH_MEM_ONLY_ACCELERATORS` so `--high-mem` resolves to `Shape.STANDARD` (omitting `shape=hm`) and prints the ignored notice instead of triggering HTTP 400 from `/tun/m/assign`.
@@ -149,13 +150,12 @@ The runtime proxy token (`runtimeProxyInfo.token`) authenticates every request t
 - **VM Resource Usage**: Add real-time resource usage (CPU/RAM/GPU) to the `status` output by executing a diagnostic snippet on the VM (distinct from account-level CU info, which is available via `colab usage`).
 
 ## Implementation Details
-- **Authentication**: Uses `google-auth-oauthlib` (`InstalledAppFlow` remote copy-paste flow, default `--auth oauth2`) or Application Default Credentials (`--auth adc`).
+- **Authentication**: Uses `google-auth-oauthlib` (`InstalledAppFlow` remote copy-paste flow).
 - **Global Flags**:
-    - `--auth`: Authentication strategy (`oauth2` or `adc`, default: `oauth2`). User ADC credentials require `gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory`.
-    - `-c`, `--client-oauth-config`: Path to the Desktop OAuth client JSON file, required for `--auth oauth2` (default: `~/.colab-cli-oauth-config.json`).
+    - `-c`, `--client-oauth-config`: Path to the Desktop OAuth client JSON file (default: `~/.colab-cli-oauth-config.json`).
     - `--config`: Path to the session state JSON file (default: `~/.config/colab-cli/sessions.json`).
     - `--public-api/--no-public-api`: Select the Colab Public API (`colaboratory.googleapis.com`) vs. the legacy tunnel API (`COLAB_CLI_PUBLIC_API` env var; defaults to `None` so `~/.config/colab-cli/settings.json`'s `use_public_api` applies when unset, which itself defaults to `False`).
-- **Token Storage**: Credentials are persisted to the OS native keyring via the `keyring` library (`service_name="google-colab-cli"`, `username="oauth_token"`) after the initial flow. If the keyring is inaccessible or locked, `_run_remote_flow` is invoked for the current run and a warning is printed to stderr. A legacy `~/.config/colab-cli/token.json` is migrated into the keyring on first use and deleted after a successful keyring write, or immediately if the keyring already holds a token.
+- **Token Storage**: The sign-in is saved in `~/.config/colab-cli/token.json`, readable only by its owner.
 - Use `requests` for robust HTTP interactions and `pydantic` for schema validation.
 - Handle authentication headers (likely `Authorization: Bearer <token>` or cookies).
 

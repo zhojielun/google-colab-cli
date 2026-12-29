@@ -65,29 +65,11 @@ fi
 echo "OFFLINE SMOKE PASSED"
 
 # ---------- Part B: live end-to-end (needs auth + a VM) ----------------------
-# OAuth2 is usable if a token is cached in the OS keyring.
-has_oauth2_token() {
-  timeout 10 uv run python -c "import sys, keyring; sys.exit(0 if keyring.get_password('google-colab-cli', 'oauth_token') else 1)" > /dev/null 2>&1
-}
-# Auth detection (mirrors integration/repro_run_command/test.sh).
-if has_oauth2_token; then
-  AUTH_FLAGS="--auth=oauth2"
-elif command -v gcloud >/dev/null && gcloud auth application-default print-access-token >/dev/null 2>&1; then
-  ADC_TOKEN=$(gcloud auth application-default print-access-token 2>/dev/null)
-  ADC_SCOPES=$(curl -s "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=$ADC_TOKEN" | python3 -c "import json,sys; print(json.load(sys.stdin).get('scope',''))" 2>/dev/null)
-  if echo "$ADC_SCOPES" | grep -q "colaboratory" && echo "$ADC_SCOPES" | grep -q "userinfo.email"; then
-    AUTH_FLAGS="--auth=adc"
-  else
-    echo "[skip] live e2e: ADC token lacks the required scopes"
-    echo "       (colaboratory + userinfo.email). Offline smoke passed."
-    exit 0
-  fi
-else
-  echo "[skip] live e2e: no usable auth provider (OAuth2 token or scoped ADC)."
+if [ ! -f "$HOME/.config/colab-cli/token.json" ]; then
+  echo "[skip] live e2e: not signed in (run 'uv run colab sessions')."
   echo "       Offline smoke passed."
   exit 0
 fi
-echo "[*] Using $AUTH_FLAGS"
 
 if ! command -v ssh >/dev/null || ! command -v ssh-keygen >/dev/null; then
   echo "[skip] live e2e: OpenSSH client (ssh/ssh-keygen) not found."
@@ -102,7 +84,7 @@ SESSION_NAME="repro-ssh-$(date +%s)"
 
 cleanup() {
   echo "[*] Cleaning up..."
-  uv run colab $AUTH_FLAGS --config "$SESSION_FILE" stop -s "$SESSION_NAME" \
+  uv run colab --config "$SESSION_FILE" stop -s "$SESSION_NAME" \
     2>/dev/null || true
   rm -rf "$TMP_DIR"
 }
@@ -112,14 +94,14 @@ trap cleanup EXIT
 ssh-keygen -t ed25519 -N "" -f "$KEY" >/dev/null
 
 echo "[*] Creating runtime '$SESSION_NAME' (REAL API CALL)..."
-if ! uv run colab $AUTH_FLAGS --config "$SESSION_FILE" new -s "$SESSION_NAME"; then
+if ! uv run colab --config "$SESSION_FILE" new -s "$SESSION_NAME"; then
   echo "[FAILURE] colab new failed."
   exit 1
 fi
 
 echo "[*] Substrate check: is sshd listening on the runtime?"
 SUB=$(
-  cat <<'PY' | uv run colab $AUTH_FLAGS --config "$SESSION_FILE" exec -s "$SESSION_NAME" 2>&1
+  cat <<'PY' | uv run colab --config "$SESSION_FILE" exec -s "$SESSION_NAME" 2>&1
 import subprocess
 cmd = "pgrep -x sshd >/dev/null && echo SSHD_UP || echo SSHD_DOWN"
 print(subprocess.run(["bash", "-lc", cmd], capture_output=True, text=True).stdout.strip())
@@ -136,7 +118,7 @@ fi
 
 echo "[*] End-to-end: run a remote command over --proxy-mode (non-interactive)."
 MARKER="ssh-ok-$$-$RANDOM"
-PROXY="uv run colab $AUTH_FLAGS --config $SESSION_FILE ssh --proxy-mode -s $SESSION_NAME -i $KEY"
+PROXY="uv run colab --config $SESSION_FILE ssh --proxy-mode -s $SESSION_NAME -i $KEY"
 E2E_OUT=$(
   timeout 120 ssh -F /dev/null \
     -o "ProxyCommand=$PROXY" \
@@ -168,7 +150,7 @@ echo "[SUCCESS] Handshake + pubkey-auth + bridge + remote exec all work."
 echo "[*] End-to-end: colab ssh -i <key>.pub -- CMD (public key path)."
 PUB_MARKER="ssh-pub-ok-$$-$RANDOM"
 PUB_OUT=$(
-  timeout 120 uv run colab $AUTH_FLAGS --config "$SESSION_FILE" ssh \
+  timeout 120 uv run colab --config "$SESSION_FILE" ssh \
     -s "$SESSION_NAME" -i "$KEY.pub" -- "whoami; echo $PUB_MARKER" </dev/null 2>&1
 )
 PUB_RC=$?
@@ -182,7 +164,7 @@ echo "[SUCCESS] --identity with .pub suffix works end-to-end."
 echo "[*] Negative: an RSA key is rejected by the server (non-interactive)."
 ssh-keygen -t rsa -b 2048 -N "" -f "$RSA_KEY" >/dev/null
 RSA_OUT=$(
-  uv run colab $AUTH_FLAGS --config "$SESSION_FILE" ssh --proxy-mode \
+  uv run colab --config "$SESSION_FILE" ssh --proxy-mode \
     -s "$SESSION_NAME" -i "$RSA_KEY" </dev/null 2>&1
 )
 echo "$RSA_OUT"
@@ -194,8 +176,8 @@ fi
 echo "[SUCCESS] RSA key correctly rejected with an actionable message."
 
 echo "[*] Stopping session (REAL API CALL)..."
-uv run colab $AUTH_FLAGS --config "$SESSION_FILE" stop -s "$SESSION_NAME"
-SESSIONS_OUT=$(uv run colab $AUTH_FLAGS --config "$SESSION_FILE" sessions 2>&1)
+uv run colab --config "$SESSION_FILE" stop -s "$SESSION_NAME"
+SESSIONS_OUT=$(uv run colab --config "$SESSION_FILE" sessions 2>&1)
 echo "$SESSIONS_OUT"
 if ! echo "$SESSIONS_OUT" | grep -q "No active sessions found on server."; then
   echo "[FAILURE] After stop, the server still reports active sessions"

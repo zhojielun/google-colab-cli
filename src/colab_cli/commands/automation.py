@@ -18,16 +18,11 @@ import sys
 import json
 from typing import Optional, List
 import typer
-from rich.console import Console
 from typing_extensions import Annotated
 
 from colab_cli.commands.execution import _exit_code_from_outputs
 from colab_cli.runtime import ColabRuntime
-from colab_cli.contents import ContentsClient
-from colab_cli.auth import get_credentials
-from colab_cli.utils import get_status_code, open_url_in_browser, render_display_data
-
-_console = Console()
+from colab_cli.utils import get_status_code, open_url_in_browser, print_display_data
 
 
 # Default execute() timeout for human-in-the-loop automations (auth /
@@ -153,9 +148,9 @@ def run_automation(
                 f"\n[colab] Intercepted Drive Auth Request. Connecting to {state.client.colab_domain}..."
             )
 
-            creds = get_credentials(
-                state.client_oauth_config, provider=state.auth_provider
-            )
+            from colab_cli.auth import get_credentials
+
+            creds = get_credentials(state.client_oauth_config)
             resp = creds.request("GET", url, params=params)
             data = _parse_propagation_response(resp)
             token = data.get("token") if get_status_code(resp) == 200 else None
@@ -259,9 +254,7 @@ def run_automation(
             if "text" in out:
                 sys.stdout.write(out["text"])
             elif "data" in out:
-                text = render_display_data(out["data"])
-                if text is not None:
-                    _console.print(text)
+                print_display_data(out["data"])
             elif out.get("output_type") == "error":
                 ename = out.get("ename", "Error")
                 evalue = out.get("evalue", "")
@@ -346,6 +339,8 @@ def install(
         if not os.path.isfile(requirement):
             typer.echo(f"[colab] Requirements file '{requirement}' not found locally.")
             raise typer.Exit(1)
+        from colab_cli.contents import ContentsClient
+
         contents = ContentsClient(state.get_session(name))
         remote_path = f"content/{os.path.basename(requirement)}"
         contents.upload(requirement, remote_path)

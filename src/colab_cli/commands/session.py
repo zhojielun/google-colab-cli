@@ -15,7 +15,6 @@
 import uuid
 from typing import Optional, Union
 
-import requests
 import typer
 from typing_extensions import Annotated
 
@@ -124,6 +123,8 @@ def assign_runtime(
     shape: Optional[Shape],
 ) -> Union[PostAssignmentResponse, Assignment]:
     """Allocate a runtime via ``client.assign`` with actionable error handling."""
+    import requests
+
     try:
         return client.assign(
             uuid.uuid4(), variant=variant, accelerator=accelerator, shape=shape

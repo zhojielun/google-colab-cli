@@ -15,7 +15,7 @@
 """Native Windows live SSH check; allocates and releases one CPU runtime.
 
 Run from the repository with `uv run python integration/repro_windows_ssh/test.py`.
-Exit 77 means prerequisites (native Windows, keyring OAuth2 token, or OpenSSH)
+Exit 77 means prerequisites (native Windows, saved sign-in, or OpenSSH)
 are missing; no runtime is allocated.
 """
 
@@ -26,21 +26,14 @@ import sys
 import tempfile
 import uuid
 
-import keyring
-from keyring.errors import KeyringError
-
-from colab_cli.auth import KEYRING_SERVICE_NAME, KEYRING_USERNAME
+from colab_cli.auth import TOKEN_PATH
 from colab_cli.commands.ssh import _proxy_command, _ssh_base_args
 from colab_cli.common import State
 
 
-def has_oauth2_token() -> bool:
-    return bool(keyring.get_password(KEYRING_SERVICE_NAME, KEYRING_USERNAME))
-
-
 def colab(*args, check=True):
     return subprocess.run(
-        [sys.executable, "-m", "colab_cli.cli", "--auth=oauth2", *args],
+        [sys.executable, "-m", "colab_cli.cli", *args],
         stdin=subprocess.DEVNULL,
         check=check,
         timeout=180,
@@ -51,14 +44,9 @@ def main():
     if sys.platform != "win32":
         print("SKIP: requires native Windows and Windows OpenSSH.")
         return 77
-    try:
-        has_token = has_oauth2_token()
-    except KeyringError as exc:
-        print(f"SKIP: could not read OAuth2 credentials from OS keyring ({exc}).")
-        return 77
-    if not has_token:
+    if not Path(TOKEN_PATH).exists():
         print("SKIP: no cached OAuth2 credentials. First run:")
-        print("  uv run colab --auth=oauth2 sessions")
+        print("  uv run colab sessions")
         return 77
     if not all(shutil.which(tool) for tool in ("ssh", "ssh-keygen")):
         print("SKIP: install the Windows OpenSSH Client optional feature.")

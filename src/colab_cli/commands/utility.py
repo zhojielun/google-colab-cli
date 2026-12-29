@@ -210,7 +210,7 @@ def whoami():
     """[debug] Print the active credentials' identity, scopes, and expiry.
 
     Mints an access token using the same path the rest of the CLI uses
-    (`auth.get_credentials(...)` honoring the global `--auth=...` flag),
+    (`auth.get_credentials(...)`),
     then queries Google's tokeninfo endpoint and prints a human-readable
     summary. Useful when debugging "why is my call to
     colab.pa.googleapis.com 403-ing" — the answer is almost always a
@@ -227,13 +227,8 @@ def whoami():
 
     from colab_cli.auth import get_credentials
 
-    provider = state.auth_provider
-
-    # Mint a fresh token. Some credential types (service-account, GCE, some
-    # impersonated creds) don't populate `.token` until refresh() is called,
-    # so we always refresh — cheap, ~1 RPC, and avoids a confusing
-    # `creds.token is None` failure mode for valid credentials.
-    sess = get_credentials(state.client_oauth_config, provider=provider)
+    # Always refresh, so this also proves that the saved sign-in still works.
+    sess = get_credentials(state.client_oauth_config)
     creds = sess.credentials
     try:
         from google.auth.transport.requests import Request as _GoogleAuthRequest
@@ -278,8 +273,7 @@ def whoami():
         typer.echo(f"[colab] whoami: tokeninfo request failed: {e}", err=True)
         raise typer.Exit(code=1)
 
-    # Format. Provider name from the AuthProvider enum (e.g. "adc"); email
-    # may be missing for tokens scoped without `userinfo.email`, in which
+    # Format. Email may be missing for tokens scoped without `userinfo.email`, in which
     # case we say so explicitly rather than printing "Email: None".
     email = info.get("email") or "<unavailable: token has no userinfo.email scope>"
     expires_in = info.get("expires_in")
@@ -292,7 +286,6 @@ def whoami():
     audience = info.get("audience") or info.get("aud") or "<none>"
     scopes = (info.get("scope") or "").split()
 
-    typer.echo(f"Auth provider: {provider.value}")
     typer.echo(f"Email:         {email}")
     typer.echo(f"Audience:      {audience}")
     typer.echo(f"Expires in:    {expires_str}")
@@ -315,15 +308,14 @@ def update_command(
         typer.Option(
             "--install",
             help=(
-                "After checking, run 'pip install -U google-colab-cli' to "
-                "upgrade the CLI in place. No-op if already up to date. "
-                "Linux and macOS only."
+                "After checking, install the newer version from the repository. "
+                "No-op if already up to date. Linux and macOS only."
             ),
         ),
     ] = False,
 ):
     """Check for latest version and print if an update is available"""
-    latest = auto_update.check_for_updates(quiet=False)
+    available = auto_update.check_for_updates(quiet=False)
     if not install:
         return
 
@@ -334,10 +326,8 @@ def update_command(
         )
         raise typer.Exit(code=1)
 
-    if not auto_update._is_newer(latest, auto_update.get_app_version()):
-        return
-
-    auto_update.self_install()
+    if available:
+        auto_update.self_install()
 
 
 def _print_resource(filename: str) -> None:
@@ -403,15 +393,8 @@ def logout():
     """
     import logging
 
-    from colab_cli.auth import AuthProvider, clear_oauth_token
+    from colab_cli.auth import clear_oauth_token
     from colab_cli.common import state
-
-    if state.auth_provider == AuthProvider.ADC:
-        typer.echo(
-            "[colab] Using --auth=adc. Run 'gcloud auth application-default "
-            "revoke' to sign out."
-        )
-        return
 
     try:
         removed = clear_oauth_token()

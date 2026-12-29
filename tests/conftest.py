@@ -12,21 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
 from unittest.mock import MagicMock
 
-import keyring
-import keyring.backends.null
 import pytest
 import typer
 
-from colab_cli.auth import DEFAULT_CLIENT_OAUTH_CONFIG, AuthProvider
-
-
-def pytest_configure():
-    """Permanently disable the host OS keyring for the pytest process."""
-    os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
-    keyring.set_keyring(keyring.backends.null.Keyring())
+from colab_cli.state import DEFAULT_CLIENT_OAUTH_CONFIG, Settings
 
 
 @pytest.fixture(autouse=True)
@@ -40,6 +31,13 @@ def block_real_browser(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_update_check(mocker):
+    """Keep the daily update check off the network and out of the real settings."""
+    store = mocker.patch("colab_cli.auto_update.state").settings_store
+    store.load.return_value = Settings(enable_update_check=False)
+
+
+@pytest.fixture(autouse=True)
 def mock_common_state(mocker):
     # Patch the state singleton in common.py
     mock_state = mocker.patch("colab_cli.common.state")
@@ -48,7 +46,6 @@ def mock_common_state(mocker):
     mock_state.store = MagicMock()
     mock_state.client = MagicMock()
     mock_state.history = MagicMock()
-    mock_state.auth_provider = AuthProvider.OAUTH2
     mock_state.config_path = None
     mock_state.client_oauth_config = DEFAULT_CLIENT_OAUTH_CONFIG
 

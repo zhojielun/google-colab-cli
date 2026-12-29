@@ -9,7 +9,10 @@
 - **使用你自己的 OAuth 客户端登录**。官方版内置 Google Cloud SDK 的公共客户端，本项目已将其移除；没有配置客户端时会直接报错，不会回退。
 - **只申请身份信息和 Colab 权限**。默认登录方式不再申请 `cloud-platform` 和 `drive.file`。
 - **登录回调改为 `http://localhost`**，支持直接粘贴整个回调网址。
-- **不会使用其他客户端签发的旧登录**。
+- **只有这一种登录方式**。已移除 `--auth` 选项和 ADC 登录，也不会使用其他客户端签发的旧登录。
+- **登录信息存为文件**，不再依赖系统钥匙串，没有桌面的服务器也能用。
+- **更新检查指向本仓库**，不再提示官方版本。
+- **日志大小有上限**：`~/.config/colab-cli/colab.log` 每个文件最多约 2 MB，保留 3 个。
 
 ## 安装
 
@@ -22,7 +25,16 @@ pip install .
 ```
 
 > [!WARNING]
-> `pip install google-colab-cli` 和 `colab update --install` 安装的都是**官方版**，会覆盖本项目。更新请拉取本仓库后重新运行 `pip install .`。
+> `pip install google-colab-cli` 安装的是**官方版**，会覆盖本项目。
+
+### 更新
+
+```bash
+colab update            # 检查本仓库是否有新提交
+colab update --install  # 安装新版本
+```
+
+程序每天最多自动检查一次，需要本机装有 `git`。不想要自动检查，可以把 `~/.config/colab-cli/settings.json` 中的 `enable_update_check` 改为 `false`。
 
 ## 使用自己创建的 OAuth 客户端
 
@@ -79,7 +91,10 @@ colab sessions
 2. 浏览器会跳转到 `http://localhost/...` 并显示无法访问，**这是正常的**。
 3. 复制地址栏里的整个网址，粘贴回终端。
 
-登录信息保存在系统钥匙串中，之后不用每次登录。钥匙串被锁定或不可用时，每条命令都会要求重新登录。
+登录信息保存在 `~/.config/colab-cli/token.json`，之后不用每次登录。
+
+> [!CAUTION]
+> 这个文件是明文，只有你的系统账号能读，但拿到它的人可以使用你的 Colab。不要分享、上传或同步到网盘；怀疑泄露时，请在 [Google 账号的第三方应用页面](https://myaccount.google.com/connections)撤销授权。
 
 ### 4. 确认用的是自己的客户端
 
@@ -152,6 +167,7 @@ colab stop -s trainer
 | `colab log [-s 名称] [-o 文件]` | 查看或导出运行记录 |
 | `colab usage` | 查看计算单元余额 |
 | `colab logout` | 清除本机登录 |
+| `colab update [--install]` | 检查或安装本仓库的新版本 |
 | `colab auth` | 在服务器内登录 GCP，与本工具的登录无关 |
 | `colab drivemount` | 挂载 Google 云端硬盘 |
 
@@ -163,11 +179,7 @@ colab stop -s trainer
 | --- | --- |
 | `-c, --client-oauth-config 路径` | OAuth 客户端 JSON，默认 `~/.colab-cli-oauth-config.json` |
 | `--config 路径` | 会话状态文件，默认 `~/.config/colab-cli/sessions.json` |
-| `--auth {oauth2,adc}` | 登录方式，默认 `oauth2` |
 | `--logtostderr` | 在终端显示调试日志 |
-
-> [!NOTE]
-> `--auth adc` 读取本机的 Google 默认凭据，**不使用你的 OAuth 客户端**。由 `gcloud auth application-default login` 生成的凭据，默认仍属于 Cloud SDK 客户端。
 
 ## 计算单元消耗
 
@@ -208,7 +220,7 @@ Google 没有公布各型号的费率，而且会调整，下表仅供参考。�
 
 **`exec` 或 `run` 提示超时**：默认 30 秒没有输出就会停止等待。`exec` 超时后，服务器上的代码仍在运行；`run` 超时后会关闭服务器，除非加了 `--keep`。长任务请加 `--timeout 0`，表示不限时。
 
-**一直提示有新版本**：提示的是官方版，不要按提示升级。把 `~/.config/colab-cli/settings.json` 中的 `enable_update_check` 改为 `false` 即可关闭。
+**提示 `input is not a terminal`**：登录已失效，而当前命令的输入来自管道或 SSH，无法登录。请先在终端运行 `colab sessions` 登录，再重试。
 
 **`drivemount` 的授权页显示其他客户端**：云端硬盘授权由 Colab 自己的客户端完成，并会申请整个云端硬盘的权限，不受本项目的权限设置限制。
 

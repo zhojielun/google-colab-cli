@@ -24,7 +24,6 @@ from enum import Enum
 from typing import Dict, List, Optional, Union
 from urllib.parse import urljoin, urlparse
 
-import requests
 from pydantic import BaseModel, Field, TypeAdapter
 
 from colab_cli.consumption import (
@@ -438,6 +437,8 @@ class Client:
         accelerator: Optional[Accelerator] = None,
         shape: Optional[Shape] = None,
     ) -> Union[PostAssignmentResponse, Assignment]:
+        import requests
+
         assignment = self._get_assignment(notebook_hash, variant, accelerator, shape)
         if isinstance(assignment, Assignment):
             return assignment
@@ -482,6 +483,8 @@ class Client:
         accelerator: Optional[Accelerator] = None,
         shape: Optional[Shape] = None,
     ) -> str:
+        import requests
+
         url = urljoin(self.colab_domain, f"{TUN_ENDPOINT}/assign")
         params = {"nbh": uuid_to_web_safe_base64(notebook_hash)}
         if variant:

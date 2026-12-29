@@ -12,8 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import contextlib
 import logging
+import logging.handlers
 import os
 import re
 import sys
@@ -22,20 +22,19 @@ from typing import Optional
 
 import typer
 
-from colab_cli.auth import (
-    DEFAULT_CLIENT_OAUTH_CONFIG,
-    AuthProvider,
-    get_credentials,
-)
 from colab_cli.client import Client, Prod, RuntimeProxyInfo
 from colab_cli.history import HistoryLogger
 from colab_cli.state import (
+    DEFAULT_CLIENT_OAUTH_CONFIG,
     SessionState,
     StateStore,
     SettingsStore,
     make_private,
     private_opener,
 )
+
+LOG_MAX_BYTES = 2_000_000
+LOG_BACKUP_COUNT = 2
 
 # Headroom so a token doesn't expire mid-command.
 TOKEN_REFRESH_MARGIN = timedelta(minutes=5)
@@ -52,7 +51,6 @@ class State:
         self.client_oauth_config = DEFAULT_CLIENT_OAUTH_CONFIG
         self.config_path = None
         self.logtostderr = False
-        self.auth_provider = AuthProvider.OAUTH2
         self.use_public_api: Optional[bool] = None
         self._client = None
         self._store = None
@@ -83,9 +81,9 @@ class State:
     @property
     def client(self):
         if self._client is None:
-            creds = get_credentials(
-                self.client_oauth_config, provider=self.auth_provider
-            )
+            from colab_cli.auth import get_credentials
+
+            creds = get_credentials(self.client_oauth_config)
             use_public = (
                 self.use_public_api
                 if self.use_public_api is not None
@@ -145,12 +143,7 @@ class State:
             self._sessions = {}
             # We still need to return assignments for 'colab sessions' to work
             # But we only trigger client creation (and thus auth) if we have to.
-            try:
-                assignments = self.client.list_assignments()
-            except SystemExit:
-                # If auth fails, we just return empty assignments
-                assignments = []
-            return self._sessions, assignments
+            return self._sessions, self.client.list_assignments()
 
         assignments = self.client.list_assignments()
         by_endpoint = {a.endpoint: a for a in assignments}
@@ -241,6 +234,19 @@ class _RedactingFormatter(logging.Formatter):
         )
 
 
+class _PrivateRotatingFileHandler(logging.handlers.RotatingFileHandler):
+    """Size-capped log file that only its owner can read, also after rotation."""
+
+    def _open(self):
+        return open(
+            self.baseFilename,
+            self.mode,
+            encoding=self.encoding,
+            errors=self.errors,
+            opener=private_opener,
+        )
+
+
 def setup_logging(log_to_stderr: bool):
     log_format = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     logger = logging.getLogger()
@@ -255,11 +261,10 @@ def setup_logging(log_to_stderr: bool):
     log_dir = os.path.expanduser("~/.config/colab-cli")
     os.makedirs(log_dir, exist_ok=True)
     log_path = os.path.join(log_dir, "colab.log")
-    # FileHandler can't set permissions, so create the file owner-only first.
-    with contextlib.suppress(OSError):
-        open(log_path, "a", opener=private_opener).close()
     make_private(log_path)
-    file_handler = logging.FileHandler(log_path)
+    file_handler = _PrivateRotatingFileHandler(
+        log_path, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUP_COUNT
+    )
     file_handler.setFormatter(_RedactingFormatter(log_format))
     logger.addHandler(file_handler)
 

@@ -19,7 +19,9 @@ from datetime import datetime
 from typing import Dict, Optional, Tuple, Iterator, IO
 
 import filelock
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
+
+DEFAULT_CLIENT_OAUTH_CONFIG = os.path.expanduser("~/.colab-cli-oauth-config.json")
 
 
 class SessionState(BaseModel):
@@ -37,23 +39,11 @@ class SessionState(BaseModel):
     running: Optional[str] = None
 
 
-class UpdateNotice(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    affects: str
-    message: str
-
-
 class Settings(BaseModel):
-    update_url: str = "https://pypi.org/pypi/google-colab-cli/json"
-    notices_url: str = (
-        "https://raw.githubusercontent.com/googlecolab/google-colab-cli/"
-        "refs/tags/notices/notices.json"
-    )
+    update_repo: str = "https://github.com/zhojielun/google-colab-cli.git"
     last_check: Optional[datetime] = None
     enable_update_check: bool = True
-    latest_version: Optional[str] = None
-    update_notices: list[UpdateNotice] = Field(default_factory=list)
+    latest_commit: Optional[str] = None
     use_public_api: bool = False
     public_api_supported: Optional[bool] = None
     tunnel_api_supported: Optional[bool] = None

@@ -26,7 +26,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from colab_cli.cli import main
-from colab_cli.auth import AuthProvider
 
 
 # Unambiguously-fake placeholders so credential-scanner pre-commit hooks
@@ -52,9 +51,8 @@ def _fake_authed_session(token: str = _FAKE_TOKEN):
 
 def test_whoami_prints_human_readable_summary(mock_common_state, capsys):
     """Default invocation should fetch the token, hit tokeninfo, and print
-    a labelled summary including email, the active auth provider, scopes
+    a labelled summary including email, scopes
     (one per line), and an Expires line."""
-    mock_common_state.auth_provider = AuthProvider.ADC
 
     fake_response = MagicMock()
     fake_response.status_code = 200
@@ -77,14 +75,13 @@ def test_whoami_prints_human_readable_summary(mock_common_state, capsys):
             cm.status = 200
             mock_urlopen.return_value = cm
 
-            with patch.object(sys, "argv", ["colab", "--auth=adc", "whoami"]):
+            with patch.object(sys, "argv", ["colab", "whoami"]):
                 with pytest.raises(SystemExit) as error:
                     main()
                 assert error.value.code == 0
 
     out = capsys.readouterr().out
     assert "user@example.com" in out
-    assert "adc" in out.lower()
     assert "userinfo.email" in out
     assert "colaboratory" in out
     # Expiry should be rendered in a human form (minutes), not raw seconds.
@@ -96,7 +93,6 @@ def test_whoami_handles_tokeninfo_error_gracefully(mock_common_state, capsys):
     print an error and exit non-zero rather than blowing up with a stack trace.
     Developers reading the message should be able to tell what happened.
     """
-    mock_common_state.auth_provider = AuthProvider.ADC
 
     with patch("colab_cli.auth.get_credentials", return_value=_fake_authed_session()):
         with patch("urllib.request.urlopen") as mock_urlopen:
@@ -110,7 +106,7 @@ def test_whoami_handles_tokeninfo_error_gracefully(mock_common_state, capsys):
                 fp=None,
             )
 
-            with patch.object(sys, "argv", ["colab", "--auth=adc", "whoami"]):
+            with patch.object(sys, "argv", ["colab", "whoami"]):
                 with pytest.raises(SystemExit) as error:
                     main()
                 assert error.value.code != 0
@@ -147,11 +143,7 @@ def test_whoami_is_hidden_from_top_level_help(mock_common_state, capsys):
 
 
 def test_whoami_refreshes_credentials_before_reading_token(mock_common_state):
-    """Some credentials (ADC service account, GCE) lazy-mint the token only
-    when refresh() is called. whoami must call refresh() before reading
-    creds.token, otherwise creds.token may be None even for valid creds.
-    """
-    mock_common_state.auth_provider = AuthProvider.ADC
+    """whoami refreshes first, so it reports on a token Google just accepted."""
     sess = _fake_authed_session(token="TEST-TOKEN-AFTER-REFRESH")
 
     with patch("colab_cli.auth.get_credentials", return_value=sess):
@@ -165,7 +157,7 @@ def test_whoami_refreshes_credentials_before_reading_token(mock_common_state):
             cm.status = 200
             mock_urlopen.return_value = cm
 
-            with patch.object(sys, "argv", ["colab", "--auth=adc", "whoami"]):
+            with patch.object(sys, "argv", ["colab", "whoami"]):
                 with pytest.raises(SystemExit):
                     main()
 

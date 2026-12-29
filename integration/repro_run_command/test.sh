@@ -24,32 +24,10 @@
 # Don't `set -e` so we can capture failures and clean up explicitly.
 
 # ---------- Auth detection ----------------------------------------------------
-# OAuth2 is usable if a token is cached in the OS keyring.
-has_oauth2_token() {
-    timeout 10 uv run python -c "import sys, keyring; sys.exit(0 if keyring.get_password('google-colab-cli', 'oauth_token') else 1)" > /dev/null 2>&1
-}
-if has_oauth2_token; then
-    AUTH_FLAGS="--auth=oauth2"
-elif command -v gcloud > /dev/null && gcloud auth application-default print-access-token > /dev/null 2>&1; then
-    ADC_TOKEN=$(gcloud auth application-default print-access-token 2>/dev/null)
-    ADC_SCOPES=$(curl -s "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=$ADC_TOKEN" | python3 -c "import json,sys; print(json.load(sys.stdin).get('scope',''))" 2>/dev/null)
-    if echo "$ADC_SCOPES" | grep -q "colaboratory" && echo "$ADC_SCOPES" | grep -q "userinfo.email"; then
-        AUTH_FLAGS="--auth=adc"
-    else
-        echo "Error: ADC token lacks the required scopes (colaboratory + userinfo.email)."
-        echo "Re-issue ADC creds with all required scopes:"
-        echo "  gcloud auth application-default login \\"
-        echo "      --scopes=openid,\\"
-        echo "              https://www.googleapis.com/auth/cloud-platform,\\"
-        echo "              https://www.googleapis.com/auth/userinfo.email,\\"
-        echo "              https://www.googleapis.com/auth/colaboratory"
-        exit 1
-    fi
-else
-    echo "Error: No usable auth provider found."
+if [ ! -f "$HOME/.config/colab-cli/token.json" ]; then
+    echo "Error: not signed in. Run 'uv run colab sessions' first."
     exit 1
 fi
-echo "[*] Using $AUTH_FLAGS"
 
 # ---------- Isolated session state -------------------------------------------
 TMP_DIR=$(mktemp -d)
@@ -59,7 +37,7 @@ KEEP_SESSION_NAME="repro-run-keep-$(date +%s)"
 
 cleanup() {
     echo "[*] Cleaning up..."
-    uv run colab $AUTH_FLAGS --config "$SESSION_FILE" stop -s "$KEEP_SESSION_NAME" 2>/dev/null || true
+    uv run colab --config "$SESSION_FILE" stop -s "$KEEP_SESSION_NAME" 2>/dev/null || true
     rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
@@ -73,7 +51,7 @@ SCRIPT_BASENAME=$(basename "$SCRIPT_PATH")
 
 # ---------- Phase 1: basic run + auto-cleanup --------------------------------
 echo "[*] Phase 1: colab run <script.py> hello world"
-OUTPUT=$(uv run colab $AUTH_FLAGS --config "$SESSION_FILE" run "$SCRIPT_PATH" hello world 2>&1)
+OUTPUT=$(uv run colab --config "$SESSION_FILE" run "$SCRIPT_PATH" hello world 2>&1)
 RC=$?
 echo "$OUTPUT"
 
@@ -92,7 +70,7 @@ if ! echo "$OUTPUT" | grep -q "is_main=True"; then
 fi
 
 # Verify cleanup actually happened — no orphan assignments remain.
-SESSIONS_OUT=$(uv run colab $AUTH_FLAGS --config "$SESSION_FILE" sessions 2>&1)
+SESSIONS_OUT=$(uv run colab --config "$SESSION_FILE" sessions 2>&1)
 echo "$SESSIONS_OUT"
 if ! echo "$SESSIONS_OUT" | grep -q "No active sessions found on server."; then
     echo "[FAILURE] After auto-cleanup, server still reports active sessions."
@@ -104,7 +82,7 @@ echo "[SUCCESS] Phase 1 passed: argv passthrough, __main__, and auto-cleanup."
 # ---------- Phase 2: --keep leaves the session alive -------------------------
 echo ""
 echo "[*] Phase 2: colab run --keep -s $KEEP_SESSION_NAME <script.py>"
-OUTPUT=$(uv run colab $AUTH_FLAGS --config "$SESSION_FILE" run --keep -s "$KEEP_SESSION_NAME" "$SCRIPT_PATH" keep_arg 2>&1)
+OUTPUT=$(uv run colab --config "$SESSION_FILE" run --keep -s "$KEEP_SESSION_NAME" "$SCRIPT_PATH" keep_arg 2>&1)
 RC=$?
 echo "$OUTPUT"
 
@@ -117,15 +95,15 @@ if ! echo "$OUTPUT" | grep -q "argv=\['$SCRIPT_BASENAME', 'keep_arg'\]"; then
     exit 1
 fi
 
-SESSIONS_OUT=$(uv run colab $AUTH_FLAGS --config "$SESSION_FILE" sessions 2>&1)
+SESSIONS_OUT=$(uv run colab --config "$SESSION_FILE" sessions 2>&1)
 echo "$SESSIONS_OUT"
 if ! echo "$SESSIONS_OUT" | grep -q "\[$KEEP_SESSION_NAME\]"; then
     echo "[FAILURE] --keep session $KEEP_SESSION_NAME not found in colab sessions."
     exit 1
 fi
 
-uv run colab $AUTH_FLAGS --config "$SESSION_FILE" stop -s "$KEEP_SESSION_NAME"
-SESSIONS_OUT=$(uv run colab $AUTH_FLAGS --config "$SESSION_FILE" sessions 2>&1)
+uv run colab --config "$SESSION_FILE" stop -s "$KEEP_SESSION_NAME"
+SESSIONS_OUT=$(uv run colab --config "$SESSION_FILE" sessions 2>&1)
 if ! echo "$SESSIONS_OUT" | grep -q "No active sessions found on server."; then
     echo "[FAILURE] After manual stop of $KEEP_SESSION_NAME, sessions remain."
     exit 1

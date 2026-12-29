@@ -100,6 +100,23 @@ def test_existing_log_is_kept_and_made_private(home):
 
 
 @POSIX_ONLY
+def test_log_size_is_capped_and_rotated_files_stay_private(home, monkeypatch):
+    monkeypatch.setattr("colab_cli.common.LOG_MAX_BYTES", 1000)
+    umask = os.umask(DEFAULT_UMASK)
+    try:
+        setup_logging(False)
+        for i in range(200):
+            logging.getLogger("colab_cli").info("line %d", i)
+    finally:
+        os.umask(umask)
+    logs = sorted((home / LOG_FILE).parent.glob("colab.log*"))
+    assert [p.name for p in logs] == ["colab.log", "colab.log.1", "colab.log.2"]
+    assert all(p.stat().st_size <= 1000 for p in logs)
+    assert {stat.S_IMODE(p.stat().st_mode) for p in logs} == {OWNER_ONLY}
+    assert "line 199" in logs[0].read_text()
+
+
+@POSIX_ONLY
 def test_history_files_are_made_private_when_only_read(home):
     path = home / "old.jsonl"
     path.write_text('{"event_type": "x"}\n')

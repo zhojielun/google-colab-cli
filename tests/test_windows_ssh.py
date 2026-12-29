@@ -25,10 +25,8 @@ import sys
 from types import SimpleNamespace
 import venv
 
-from keyring.errors import KeyringError
 import pytest
 
-from colab_cli.auth import KEYRING_SERVICE_NAME, KEYRING_USERNAME
 from colab_cli.commands import ssh
 
 
@@ -268,47 +266,29 @@ def test_repro_windows_ssh_skips_on_non_windows(monkeypatch, capsys):
     assert "SKIP: requires native Windows" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("token", [None, ""])
-def test_repro_windows_ssh_skips_without_keyring_token(
-    monkeypatch, mocker, capsys, token
-):
+def test_repro_windows_ssh_skips_without_sign_in(monkeypatch, mocker, tmp_path, capsys):
     module = _load_repro_windows_ssh()
     monkeypatch.setattr(module.sys, "platform", "win32")
-    get_password = mocker.patch("keyring.get_password", return_value=token)
+    monkeypatch.setattr(module, "TOKEN_PATH", str(tmp_path / "missing.json"))
     which = mocker.patch.object(module.shutil, "which")
 
     assert module.main() == 77
-    get_password.assert_called_once_with(KEYRING_SERVICE_NAME, KEYRING_USERNAME)
     which.assert_not_called()
     assert "SKIP: no cached OAuth2 credentials" in capsys.readouterr().out
 
 
-def test_repro_windows_ssh_skips_on_keyring_error(monkeypatch, mocker, capsys):
+def test_repro_windows_ssh_proceeds_past_credential_check(
+    monkeypatch, mocker, tmp_path, capsys
+):
     module = _load_repro_windows_ssh()
     monkeypatch.setattr(module.sys, "platform", "win32")
-    get_password = mocker.patch(
-        "keyring.get_password", side_effect=KeyringError("keyring locked")
-    )
-    which = mocker.patch.object(module.shutil, "which")
-
-    assert module.main() == 77
-    get_password.assert_called_once_with(KEYRING_SERVICE_NAME, KEYRING_USERNAME)
-    which.assert_not_called()
-    out = capsys.readouterr().out
-    assert "SKIP:" in out and "keyring locked" in out
-
-
-def test_repro_windows_ssh_proceeds_past_credential_check(monkeypatch, mocker, capsys):
-    module = _load_repro_windows_ssh()
-    monkeypatch.setattr(module.sys, "platform", "win32")
-    get_password = mocker.patch(
-        "keyring.get_password", return_value='{"token": "cached"}'
-    )
+    token = tmp_path / "token.json"
+    token.write_text("{}")
+    monkeypatch.setattr(module, "TOKEN_PATH", str(token))
     which = mocker.patch.object(module.shutil, "which", return_value=None)
     colab = mocker.patch.object(module, "colab")
 
     assert module.main() == 77
-    get_password.assert_called_once_with(KEYRING_SERVICE_NAME, KEYRING_USERNAME)
     which.assert_called_once_with("ssh")
     colab.assert_not_called()
     assert "Windows OpenSSH Client" in capsys.readouterr().out

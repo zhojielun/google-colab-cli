@@ -51,10 +51,9 @@ from typing import Callable, Optional
 from urllib.parse import urlparse
 import uuid
 
-from colab_cli.auth import DEFAULT_CLIENT_OAUTH_CONFIG, AuthProvider
 from colab_cli.client import COLAB_CLIENT_AGENT_HEADER
 from colab_cli.commands import execution
-from colab_cli.state import SessionState
+from colab_cli.state import DEFAULT_CLIENT_OAUTH_CONFIG, SessionState
 import typer
 from typing_extensions import Annotated
 import websocket
@@ -479,8 +478,8 @@ def _proxy_command(session: SessionState, identity: Optional[str], mode: str) ->
 
     Re-invoked by the interactive shell in ``--proxy-mode``. The session
     already exists by then, so it passes ``-s NAME`` and the identity, and
-    keeps a non-default global ``--auth``, ``--client-oauth-config`` or
-    ``--config`` because the child is a fresh CLI.
+    keeps a non-default global ``--client-oauth-config`` or ``--config``
+    because the child is a fresh CLI.
     """
     from colab_cli.common import state
 
@@ -493,9 +492,7 @@ def _proxy_command(session: SessionState, identity: Optional[str], mode: str) ->
         return p.replace("\\", "/") if win else p
 
     argv = [path_arg(sys.executable), "-m", "colab_cli.cli"]
-    if state.auth_provider is not AuthProvider.OAUTH2:
-        argv += ["--auth", state.auth_provider.value]
-    elif state.client_oauth_config != DEFAULT_CLIENT_OAUTH_CONFIG:
+    if state.client_oauth_config != DEFAULT_CLIENT_OAUTH_CONFIG:
         client_config = os.path.abspath(state.client_oauth_config)
         argv += ["--client-oauth-config", path_arg(client_config)]
     if state.config_path:

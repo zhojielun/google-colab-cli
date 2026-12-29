@@ -20,8 +20,6 @@ import typer
 from typing import Optional
 from typing_extensions import Annotated
 
-from colab_cli.contents import ContentsClient
-
 
 def ls(
     session: Annotated[
@@ -31,6 +29,7 @@ def ls(
 ):
     """List files in a session"""
     from colab_cli.common import state
+    from colab_cli.contents import ContentsClient
 
     name = state.resolve_session(session)
     s = state.get_session(name)
@@ -60,6 +59,7 @@ def rm(
 ):
     """Remove a remote file"""
     from colab_cli.common import state
+    from colab_cli.contents import ContentsClient
 
     name = state.resolve_session(session)
     s = state.get_session(name)
@@ -82,6 +82,7 @@ def upload(
 ):
     """Upload a file to a session"""
     from colab_cli.common import state
+    from colab_cli.contents import ContentsClient
 
     name = state.resolve_session(session)
     s = state.get_session(name)
@@ -115,6 +116,7 @@ def download(
 ):
     """Download a file from a session"""
     from colab_cli.common import state
+    from colab_cli.contents import ContentsClient
 
     name = state.resolve_session(session)
     s = state.get_session(name)
@@ -140,6 +142,7 @@ def edit(
 ):
     """Edit a file on a running Colab session"""
     from colab_cli.common import state
+    from colab_cli.contents import ContentsClient
 
     name = state.resolve_session(session)
     s = state.get_session(name)

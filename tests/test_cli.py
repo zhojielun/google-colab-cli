@@ -17,13 +17,11 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, call, patch
 
 import click
-from keyring.errors import KeyringError
 import pytest
 import requests
 import typer
 from typer.testing import CliRunner
 
-from colab_cli.auth import AuthProvider
 from colab_cli.cli import app
 from colab_cli.state import SessionState, Settings
 from colab_cli.client import (
@@ -616,7 +614,7 @@ def test_cli_console_removed():
     assert "No such command" in result.output, result.output
 
 
-@patch("colab_cli.commands.files.ContentsClient")
+@patch("colab_cli.contents.ContentsClient")
 def test_cli_ls(mock_contents_class, mock_store, mock_common_state):
     mock_session_state = MagicMock()
     mock_store.get.return_value = mock_session_state
@@ -638,7 +636,7 @@ def test_cli_ls(mock_contents_class, mock_store, mock_common_state):
     assert "b_file" in result.output
 
 
-@patch("colab_cli.commands.files.ContentsClient")
+@patch("colab_cli.contents.ContentsClient")
 def test_cli_rm(mock_contents_class, mock_store, mock_common_state):
     mock_session_state = MagicMock()
     mock_store.get.return_value = mock_session_state
@@ -652,7 +650,7 @@ def test_cli_rm(mock_contents_class, mock_store, mock_common_state):
 
 
 @patch("colab_cli.commands.files.os.path.isfile")
-@patch("colab_cli.commands.files.ContentsClient")
+@patch("colab_cli.contents.ContentsClient")
 def test_cli_upload(mock_contents_class, mock_isfile, mock_store, mock_common_state):
     mock_session_state = MagicMock()
     mock_store.get.return_value = mock_session_state
@@ -668,7 +666,7 @@ def test_cli_upload(mock_contents_class, mock_isfile, mock_store, mock_common_st
     assert "Uploaded 'local.txt' to 'remote.txt'" in result.output
 
 
-@patch("colab_cli.commands.files.ContentsClient")
+@patch("colab_cli.contents.ContentsClient")
 def test_cli_download(mock_contents_class, mock_store, mock_common_state):
     mock_session_state = MagicMock()
     mock_store.get.return_value = mock_session_state
@@ -683,7 +681,7 @@ def test_cli_download(mock_contents_class, mock_store, mock_common_state):
     assert "Downloaded 'remote.txt' to 'local.txt'" in result.output
 
 
-@patch("colab_cli.commands.files.ContentsClient")
+@patch("colab_cli.contents.ContentsClient")
 @patch("click.edit")
 def test_cli_edit_no_changes(
     mock_edit, mock_contents_class, mock_store, mock_common_state
@@ -707,7 +705,7 @@ def test_cli_edit_no_changes(
     assert "No changes made to 'remote.txt'" in result.output
 
 
-@patch("colab_cli.commands.files.ContentsClient")
+@patch("colab_cli.contents.ContentsClient")
 @patch("click.edit")
 def test_cli_edit_with_changes(
     mock_edit, mock_contents_class, mock_store, mock_common_state
@@ -918,7 +916,7 @@ def test_cli_public_api_respects_settings_json(
     real_state._settings_store.save(Settings(use_public_api=setting_val))
     mocker.patch("colab_cli.common.state", real_state)
     mocker.patch("colab_cli.cli.state", real_state)
-    mocker.patch("colab_cli.common.get_credentials", return_value=MagicMock())
+    mocker.patch("colab_cli.auth.get_credentials", return_value=MagicMock())
     mocker.patch("colab_cli.client.Client.list_assignments", return_value=[])
     mocker.patch("colab_cli.auto_update.run_background_check")
 
@@ -1026,9 +1024,11 @@ def test_cli_logout_store_error_warns_without_crashing(
     assert "Warning:" in res.stderr
 
 
-def test_cli_logout_keyring_error_exits_nonzero(mock_common_state, mock_store, mocker):
+def test_cli_logout_error_exits_nonzero(mock_common_state, mock_store, mocker):
     mock_store.list.return_value = {}
-    mocker.patch("colab_cli.auth.clear_oauth_token", side_effect=KeyringError("denied"))
+    mocker.patch(
+        "colab_cli.auth.clear_oauth_token", side_effect=PermissionError("denied")
+    )
 
     res = runner.invoke(app, ["logout"])
 
@@ -1036,13 +1036,6 @@ def test_cli_logout_keyring_error_exits_nonzero(mock_common_state, mock_store, m
     assert "Failed to clear OAuth token" in res.stderr
 
 
-def test_cli_logout_adc_prints_gcloud_hint(mock_common_state, mocker):
-    mocker.patch("colab_cli.cli.state", mock_common_state)
-    m_clear = mocker.patch("colab_cli.auth.clear_oauth_token")
-
-    res = runner.invoke(app, ["--auth", "adc", "logout"])
-
-    assert res.exit_code == 0
-    assert mock_common_state.auth_provider == AuthProvider.ADC
-    m_clear.assert_not_called()
-    assert "gcloud auth application-default revoke" in res.output
+def test_auth_flag_is_gone():
+    res = runner.invoke(app, ["--auth", "adc", "sessions"])
+    assert res.exit_code == 2

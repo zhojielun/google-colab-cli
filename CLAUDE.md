@@ -22,7 +22,7 @@ uv run bash integration/repro_run_command/test.sh   # live test; allocates a rea
 
 - Pre-commit runs pytest, `ruff check` and `ruff format`. The hook lives in `.githooks/`; enable it with `git config core.hooksPath .githooks`.
 - `integration/README.md` says which live tests are fast smoke tests and which allocate a VM.
-- The version comes from git tags. This fork has none, so builds report `0.1.dev…` and the update check always offers the official release.
+- This fork has no tags, so builds report `0.1.dev1+g<commit>`. `auto_update.py` compares that commit with the repository's `HEAD`; don't drop it from the version.
 
 ## How the pieces fit together
 
@@ -48,12 +48,9 @@ Use `get_session`, not `state.store.get`, before contacting a VM, or the token m
 
 ## Easy to break
 
+- **Startup time.** Import `requests`, `google.auth`, `rich`, `nbformat` and `jupyter_kernel_client` inside the functions that use them; `tests/test_startup.py` fails if the CLI loads them at startup. Patch lazily imported names where they are defined (`colab_cli.auth.get_credentials`), not in the importing module.
 - **Clean stdout.** `colab ssh --proxy-mode` stdout is the raw SSH byte stream, so any message must go to stderr. Commands whose output gets piped belong in `_AUTO_UPDATE_SUPPRESSED` in `cli.py`.
 - **State import in commands.** Import `state` inside the function (`from colab_cli.common import state`), because `tests/conftest.py` patches `colab_cli.common.state` and a module-level import would bypass the mock.
 - **`ColabRuntime` in new command modules.** `conftest.py` patches it per importing module, so add a patch for any new module that imports it, or tests may hit the network.
 - **Secrets on disk.** Debug logs always go to `~/.config/colab-cli/colab.log` through `_RedactingFormatter`; extend its patterns if you introduce a new token field. Create files holding tokens or history with `private_opener`.
 - **Bundled docs.** `README.md` and `skills/colab-operator/SKILL.md` ship in the wheel and are printed by `colab readme` and `colab skill`. Update them when the CLI surface changes.
-
-## Update notices
-
-`tools/notices.py` publishes messages to existing installs through the `refs/tags/notices` git tag, independent of releases. With `--push` it reaches real users, so run that only when explicitly asked. See `tools/NOTICE.md`.
