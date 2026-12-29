@@ -211,6 +211,73 @@ def test_rejected_refresh_triggers_sign_in(
     assert get_credentials(config_path).credentials.token == "new-access"
 
 
+def test_workspace_reauth_is_explained(
+    config_path, token_path, prompt, token_endpoint, refresh_endpoint, capsys
+):
+    _save(token_path, expires_in=timedelta(hours=-1))
+    refresh_endpoint.return_value = MagicMock(
+        status=400,
+        data=b'{"error": "invalid_grant", "error_subtype": "invalid_rapt"}',
+    )
+    assert get_credentials(config_path).credentials.token == "new-access"
+    err = capsys.readouterr().err
+    assert "OAuth client mine as Trusted" in err
+    assert "Exempt Trusted apps" in err
+
+
+DRIVE = "https://www.googleapis.com/auth/drive"
+
+
+def _reply_with_scopes(endpoint_reply, attribute, scopes):
+    body = json.loads(getattr(endpoint_reply, attribute))
+    body["scope"] = " ".join(scopes)
+    encoded = json.dumps(body)
+    setattr(
+        endpoint_reply, attribute, encoded.encode() if attribute == "data" else encoded
+    )
+
+
+def _assert_rejected(config_path, capsys):
+    with pytest.raises(typer.Exit) as exc:
+        get_credentials(config_path)
+    assert exc.value.exit_code == 1
+    assert f"does not need ({DRIVE})" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("expires_in", [timedelta(hours=1), timedelta(hours=-1)])
+def test_saved_token_with_extra_scope_is_rejected(
+    config_path, token_path, prompt, refresh_endpoint, capsys, expires_in
+):
+    _save(token_path, expires_in=expires_in, scopes=[*GRANTED, DRIVE])
+    _assert_rejected(config_path, capsys)
+    refresh_endpoint.assert_not_called()
+    prompt.assert_not_called()
+
+
+def test_refresh_revealing_extra_scope_is_rejected(
+    config_path, token_path, prompt, refresh_endpoint, capsys
+):
+    """The file's own scope list can be wrong; Google's reply is not."""
+    _save(token_path, expires_in=timedelta(hours=-1))
+    before = token_path.read_text()
+    _reply_with_scopes(refresh_endpoint.return_value, "data", [*GRANTED, DRIVE])
+    _assert_rejected(config_path, capsys)
+    assert token_path.read_text() == before
+
+
+def test_sign_in_with_extra_scope_is_not_saved(
+    config_path, token_path, prompt, token_endpoint, capsys
+):
+    _reply_with_scopes(token_endpoint.return_value, "text", [*GRANTED, DRIVE])
+    _assert_rejected(config_path, capsys)
+    assert not token_path.exists()
+
+
+def test_short_scope_names_are_accepted(config_path, token_path, prompt):
+    _save(token_path, scopes=[*GRANTED, "email", "profile"])
+    assert get_credentials(config_path).credentials.token == "saved-access"
+
+
 def test_unsaved_token_warns_but_works(
     config_path, token_path, prompt, token_endpoint, mocker, capsys
 ):
@@ -247,7 +314,7 @@ def test_remote_redirect_is_loopback():
 
 
 def test_oauth2_scopes_are_identity_and_colab_only():
-    """No Google Cloud scope (Workspace session-length limits) and no Drive."""
+    """No Google Cloud resources and no Drive."""
     assert OAUTH2_SCOPES == [
         "openid",
         "https://www.googleapis.com/auth/userinfo.profile",

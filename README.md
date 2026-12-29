@@ -7,7 +7,7 @@
 ## 与官方版的区别
 
 - **使用你自己的 OAuth 客户端登录**。官方版内置 Google Cloud SDK 的公共客户端，本项目已将其移除；没有配置客户端时会直接报错，不会回退。
-- **只申请身份信息和 Colab 权限**。默认登录方式不再申请 `cloud-platform` 和 `drive.file`。
+- **只使用身份信息和 Colab 权限**。不再申请 `cloud-platform` 和 `drive.file`，令牌带有其他权限时会拒绝使用。
 - **登录回调改为 `http://localhost`**，支持直接粘贴整个回调网址。
 - **只有这一种登录方式**。已移除 `--auth` 选项和 ADC 登录，也不会使用其他客户端签发的旧登录。
 - **登录信息存为文件**，不再依赖系统钥匙串，没有桌面的服务器也能用。
@@ -115,6 +115,18 @@ https://www.googleapis.com/auth/userinfo.profile
 https://www.googleapis.com/auth/colaboratory
 ```
 
+在 Google Cloud 的 Data access 页面填写权限只是声明，不能代替这项设置。
+
+### 6. 避免定期重新登录（可选，需要 Workspace 管理员）
+
+Workspace 的 Google Cloud 会话时长策略也适用于 Colab 权限，到期后会要求重新登录。要豁免本客户端，需要同时做两件事：
+
+1. 在“管理应用访问权限”中，把客户端设为 **受信任（Trusted）**。
+2. 在“Google Cloud 会话控制”中，勾选 **豁免受信任的应用（Exempt Trusted apps）**。
+
+> [!WARNING]
+> 这与第 5 步只能二选一：受信任的客户端可以申请任何权限，后台不再拦截。选择豁免时，建议把用户类型设为 Internal，关闭 Google Cloud 项目中用不到的 API，并在授权页上拒绝 Colab 以外的权限。
+
 ### 更换客户端或密钥
 
 - **换成另一个客户端**：替换 JSON 文件即可，下次运行会自动要求重新登录。
@@ -214,7 +226,9 @@ Google 没有公布各型号的费率，而且会调整，下表仅供参考。�
 
 **提示 `OAuth client config not found`**：没有找到客户端 JSON，请按“使用自己创建的 OAuth 客户端”配置。
 
-**隔几天就要重新登录**：同意屏幕为 External 且处于 Testing 状态时，登录通常 7 天后失效，可改为 Internal 或正式发布。Workspace 的会话时长策略也可能要求定期登录。
+**经常要求重新登录**：提示 `Your Google Workspace requires signing in again` 时，是 Workspace 的会话时长策略，见上文第 6 步。如果是每 7 天一次，通常是因为同意屏幕为 External 且处于 Testing 状态，可改为 Internal 或正式发布。
+
+**提示 `Refusing to use this sign-in`**：令牌带有本工具不需要的权限。运行 `colab logout`，再运行 `colab sessions` 重新登录。
 
 **申请 GPU 时返回 503**：通常是该型号暂时没有空闲，可以稍后重试、换个时段或改用 T4。
 

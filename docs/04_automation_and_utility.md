@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-29: Tokens with scopes beyond `OAUTH2_SCOPES` are refused, and a sign-in ended by the Workspace session length policy is explained. Corrected the claim that omitting `cloud-platform` avoids that policy.
 2026-12-29: Moved the token from the OS keyring to an owner-only `token.json`. Removed ADC sign-in and the `--auth` flag. `colab update` now compares commits with this fork's repository instead of versions on PyPI; removed standalone notices (`tools/notices.py`). Sign-in is refused when stdin is not a terminal. `colab.log` rotates at 2 MB with two backups.
 2026-12-29: `--auth=oauth2` now requires a user-supplied Desktop OAuth client; removed the bundled Cloud SDK client (`oauth_config.json`). The copy-paste flow redirects to `http://localhost` and accepts the full redirect address (checking `state`), no longer requests `cloud-platform` or `drive.file`, and ignores cached tokens minted by another client.
 2026-12-07: `run_automation` in `commands/automation.py` now propagates non-zero kernel exit statuses via `_exit_code_from_outputs` (matching `colab exec` and `colab run`) so failed `colab install`, `colab drivemount`, and `colab auth` invocations exit non-zero after cleaning up session state. `drivefs_hook` also verifies `data.get("success")` on the post-consent `dryrun="false"` response before reporting `"Credentials propagated"`, and `install`/`drivemount` embed user-supplied package specs and mount paths via `repr()`.
@@ -56,9 +57,16 @@ redirect `urn:ietf:wg:oauth:2.0:oob` (blocked by Google in 2022 — see
 The OAuth client is a user-supplied Desktop app client, read from
 `-c/--client-oauth-config` or `~/.colab-cli-oauth-config.json`. There is no
 built-in client: without a config the command exits with an error.
-`OAUTH2_SCOPES` omits `cloud-platform`, which only `gcloud` requires, because
-Google Cloud scopes subject a token to the Workspace session-length policy,
-and `drive.file`, because `drivemount` consents through Colab's own client.
+`OAUTH2_SCOPES` holds only identity and Colab access. A token with any other scope
+is refused, whether just issued, refreshed, or read from `token.json`. This only
+binds the CLI: another program using the same client can still request more.
+
+The Workspace "Google Cloud session length" policy ends sign-ins that hold just
+`colaboratory` too (observed 2026-12-29: the refresh fails with "Reauthentication
+is needed"). Omitting `cloud-platform` does not avoid it. Only an administrator can
+exempt the client, by marking it Trusted and checking "Exempt Trusted apps"; the
+CLI says so when it happens.
+
 Sign-in is refused when stdin is not a terminal. There it holds the command's own
 data (code piped to `exec`, or the ssh byte stream of `ssh --proxy-mode`), which
 must not be read as an authorization code.

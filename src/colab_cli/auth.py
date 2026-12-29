@@ -31,15 +31,17 @@ from colab_cli.state import DEFAULT_CLIENT_OAUTH_CONFIG, private_opener
 logger = logging.getLogger(__name__)
 
 
-# Google Cloud scopes are deliberately absent: they subject a token to the
-# Workspace "Google Cloud session length" policy, which forces a periodic
-# sign-in. So is Drive: `drivemount` consents through Colab's own OAuth client.
+# Only what the CLI uses. `cloud-platform` would expose Google Cloud resources,
+# and `drivemount` consents to Drive through Colab's own OAuth client.
 OAUTH2_SCOPES = [
     "openid",
     "https://www.googleapis.com/auth/userinfo.profile",
     "https://www.googleapis.com/auth/userinfo.email",
     "https://www.googleapis.com/auth/colaboratory",
 ]
+
+# Google also reports the userinfo scopes by these short names.
+_ALLOWED_SCOPES = frozenset(OAUTH2_SCOPES) | {"email", "profile"}
 
 TOKEN_PATH = os.path.expanduser("~/.config/colab-cli/token.json")
 
@@ -62,6 +64,35 @@ def _load_token(client_config: dict) -> Optional[Credentials]:
     except Exception as e:
         logger.warning(f"Failed to load token from {TOKEN_PATH}: {e}")
         return None
+
+
+def _reject_extra_scopes(creds: Credentials) -> None:
+    """Exit if the token can do more than the CLI asks for.
+
+    That means the requested scopes were widened by mistake, or the token file
+    was replaced with one minted for another purpose.
+    """
+    held = {*(creds.scopes or ()), *(creds.granted_scopes or ())}
+    extra = sorted(held - _ALLOWED_SCOPES)
+    if extra:
+        typer.echo(
+            "[colab] Refusing to use this sign-in: it has permissions Colab CLI "
+            f"does not need ({', '.join(extra)}). Run 'colab logout', then 'colab "
+            "sessions' to sign in again.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+
+def _explain_reauth(client_id: str) -> None:
+    """Explain a sign-in ended by the Workspace session length policy."""
+    typer.echo(
+        "[colab] Your Google Workspace requires signing in again: its Google Cloud "
+        "session length policy ended this sign-in. To exempt Colab CLI, an "
+        f"administrator can mark the OAuth client {client_id} as Trusted and check "
+        "'Exempt Trusted apps' in Google Cloud session control.",
+        err=True,
+    )
 
 
 def _save_token(creds: Credentials) -> None:
@@ -186,20 +217,25 @@ def _get_google_auth_credentials(config_path: str) -> Credentials:
         client_config = json.load(f)
 
     creds = _load_token(client_config)
-    if creds and creds.valid:
-        return creds
+    if creds:
+        _reject_extra_scopes(creds)
+        if creds.valid:
+            return creds
 
     if creds and creds.refresh_token:
         try:
             creds.refresh(Request())
         except Exception as e:
             logger.warning(f"Failed to refresh token: {e}")
+            if "Reauthentication is needed" in str(e):
+                _explain_reauth(creds.client_id)
             creds = None
     else:
         creds = None
 
     if not creds:
         creds = _run_remote_flow(client_config)
+    _reject_extra_scopes(creds)
     _save_token(creds)
     return creds
 
